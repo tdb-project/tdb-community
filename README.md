@@ -20,7 +20,7 @@ agent's context window, so the agent's tokens go on your answer
 ([Saving tokens](#saving-tokens-lean-mode)).
 
 **Community edition:** one CSV file, one API key, unlimited queries, full audit log.
-[Enterprise edition](https://docs.tdb.asvanlabs.com/pricing/) adds PostgreSQL, multi-source, OAuth 2.1, RBAC, and SOC 2-ready audit export.
+[Enterprise edition](https://docs.tdb.asvanlabs.com/pricing/) adds PostgreSQL, MySQL, SQL Server, Snowflake, ClickHouse, MongoDB, Parquet and DuckDB sources, as many at once as you need, single sign-on (OIDC) and SCIM, column and row policies, query approvals, paging and streaming, and a hash-chained audit log with Splunk and S3 export.
 
 
 ---
