@@ -288,7 +288,8 @@ class TestSourceChangesAreAudited:
 
     def test_register_and_delete_name_the_source(self, audit_lines, sample_csv) -> None:
         sid = self._register(sample_csv).json()["id"]
-        assert client.delete("/v1/sources/sales", headers=HEADERS).status_code == 204
+        deleted = client.delete("/v1/sources/sales", headers=HEADERS)
+        assert deleted.status_code == 204
         entries = audit_lines()
         assert [e["event"] for e in entries] == ["source_registered", "source_deleted"]
         for entry in entries:
@@ -303,7 +304,8 @@ class TestSourceChangesAreAudited:
         quiet = TestClient(app, raise_server_exceptions=False)
         self._register(sample_csv)
         monkeypatch.setenv("TDB_LOG_FILE", str(tmp_path / "missing" / "a.jsonl"))
-        assert quiet.delete("/v1/sources/sales", headers=HEADERS).status_code == 500
+        deleted = quiet.delete("/v1/sources/sales", headers=HEADERS)
+        assert deleted.status_code == 500
         assert [
             s["name"] for s in quiet.get("/v1/sources", headers=HEADERS).json()
         ] == ["sales"]
