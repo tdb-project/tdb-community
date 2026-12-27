@@ -66,7 +66,7 @@ the later commands refer to it by name.
 
 > **Image tags.** `:latest` always points to the newest **stable release** (not the tip of
 > `main`). For production, pin an immutable release tag like `:0.20.0` (or a `@sha256:` digest);
-> `:0.19` floats to the newest patch within a minor. Want unreleased changes? Pull `:edge`,
+> `:0.20` floats to the newest patch within a minor. Want unreleased changes? Pull `:edge`,
 > which tracks the latest `main` build.
 
 Wait for it to come up. The first start takes about five seconds, and a request sent before
