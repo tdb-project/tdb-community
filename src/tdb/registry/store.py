@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from tdb.models import SourceRecord, SourceRegistrationRequest
@@ -30,9 +31,14 @@ def _row_to_record(row: object) -> SourceRecord:
     )
 
 
-def register_source(req: SourceRegistrationRequest, registered_by: str) -> SourceRecord:
+def register_source(
+    req: SourceRegistrationRequest,
+    registered_by: str,
+    audit: Callable[[SourceRecord], None] | None = None,
+) -> SourceRecord:
     """
-    Create and persist a new SourceRecord.
+    Create and persist a new SourceRecord. *audit* writes the audit entry; it runs
+    before the commit, so a change the log cannot record is not made.
 
     Community Edition: only one source may be registered at a time.
     Raises ValueError if any source already exists, or if the name is taken.
@@ -87,6 +93,8 @@ def register_source(req: SourceRegistrationRequest, registered_by: str) -> Sourc
                 record.registered_at.isoformat(),
             ),
         )
+        if audit:
+            audit(record)
         conn.commit()
         return record
     finally:
@@ -126,11 +134,14 @@ def list_sources() -> list[SourceRecord]:
         conn.close()
 
 
-def remove_source(source_id: str) -> bool:
-    """Delete by UUID only. Callers should resolve names via get_source_by_ref first."""
+def remove_source(source_id: str, audit: Callable[[], None] | None = None) -> bool:
+    """Delete by UUID only. Callers should resolve names via get_source_by_ref first.
+    *audit* as in register_source; not called if there was nothing to remove."""
     conn = get_connection()
     try:
         cursor = conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+        if audit and cursor.rowcount > 0:
+            audit()
         conn.commit()
         return cursor.rowcount > 0
     finally:

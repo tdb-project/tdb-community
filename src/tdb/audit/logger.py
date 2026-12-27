@@ -97,6 +97,18 @@ def log_query(source_id: str, sql: str, rows_returned: int, key_hint: str = "") 
     )
 
 
+def log_event(event: str, fields: dict, key_hint: str = "") -> None:
+    """Record a change that is neither a query nor a refusal, such as a new source."""
+    _append(
+        {
+            "event": event,
+            "key_hint": key_hint,
+            **fields,
+            "ts": datetime.now(UTC).isoformat(),
+        }
+    )
+
+
 def log_denial(
     action: str,
     reason: str,

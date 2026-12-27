@@ -997,6 +997,61 @@ class TestP24SessionLockFunctionsAreRefused:
         assert validate_sql(sql).is_valid
 
 
+class TestP25ASourceChangeIsMadeOnlyIfItIsAudited:
+    """
+    P25 — registering and deleting a source are in the audit log, by name, since every
+    other entry has only the ID; and a change the log cannot record is not made.
+    """
+
+    @pytest.fixture
+    def store(self, tmp_path: Path, monkeypatch):
+        from tdb.registry import store
+        from tdb.registry.migrations import run_migrations
+
+        monkeypatch.setenv("TDB_REGISTRY_DB", str(tmp_path / "p25.db"))
+        run_migrations()
+        return store
+
+    def _request(self, tmp_path: Path):
+        from tdb.models import SourceRegistrationRequest
+
+        return SourceRegistrationRequest(
+            name="orders",
+            source_type="csv",
+            connection={"file_path": _csv(tmp_path, 1)},
+        )
+
+    @staticmethod
+    def _unwritable(*_args) -> None:
+        raise OSError("disk full")
+
+    def test_a_change_the_log_refuses_is_undone(self, store, tmp_path: Path) -> None:
+        request = self._request(tmp_path)
+        with pytest.raises(OSError, match="disk full"):
+            store.register_source(request, "k", audit=self._unwritable)
+        assert store.list_sources() == []
+        record = store.register_source(request, "k")
+        with pytest.raises(OSError, match="disk full"):
+            store.remove_source(record.id, audit=self._unwritable)
+        assert [s.id for s in store.list_sources()] == [record.id]
+
+    def test_the_entry_names_the_source_and_not_its_connection(
+        self, store, tmp_path: Path, monkeypatch
+    ) -> None:
+        from tdb.routers.sources import _audit_source
+
+        log = tmp_path / "p25.jsonl"
+        monkeypatch.setenv("TDB_LOG_FILE", str(log))
+        record = store.register_source(self._request(tmp_path), "k")
+        _audit_source("source_deleted", record, "abcdef...")
+        entry = json.loads(log.read_text().splitlines()[-1])
+        assert entry["event"] == "source_deleted"
+        assert entry["source_id"] == record.id
+        assert (entry["source_name"], entry["source_type"]) == ("orders", "csv")
+        assert entry["key_hint"] == "abcdef..."
+        assert "parity.csv" not in log.read_text()
+
+
 def _base():
     from tdb.connectors import base
 
