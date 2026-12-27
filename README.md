@@ -201,7 +201,7 @@ Each line is a self-contained JSON object — one attempt, one line:
 
 | Field | Meaning |
 |---|---|
-| `event` | `"query"` for a query that ran, `"denied"` for an attempt that was refused. |
+| `event` | `"query"` for a query that ran, `"denied"` for an attempt that was refused, `"source_registered"` or `"source_deleted"` for a change to the source (from 0.20.0), which also names it: `source_name`, `source_type`. |
 | `source_id` | The registered source the query ran against. |
 | `sql` | The exact SQL submitted (REST or via the MCP tool). |
 | `rows_returned` | Row count in the response (after the 1,000-row cap). `"query"` events only. |
@@ -584,7 +584,7 @@ of `SELECT *`).
 | Query limits | A result over 16 MB is refused, a query stops after 30 seconds, and all queries share one memory limit; each can be changed |
 | API key auth | `Authorization: Bearer <key>` — single static key |
 | MCP server | One tool, `query_source`, for Claude, Cursor, VS Code and other MCP clients; speaks MCP `2026-07-28` and the earlier handshake revisions |
-| Audit log | Every query, refused attempt and failed query, as NDJSON (`TDB_LOG_FILE`); MCP entries name the AI client; `TDB_AUDIT_SQL=redacted` keeps values out |
+| Audit log | Every query, refused attempt and failed query, and each source registered or deleted, as NDJSON (`TDB_LOG_FILE`); MCP entries name the AI client; `TDB_AUDIT_SQL=redacted` keeps values out |
 | CLI | `tdb serve`, `tdb register`, `tdb query` |
 | Docker | One `docker run`, or Docker Compose for a persistent setup |
 | OpenAPI / Swagger | Auto-generated at `/docs` |
@@ -603,7 +603,7 @@ of `SELECT *`).
 | SQL clients and BI tools | — | PostgreSQL wire gateway: Metabase, DBeaver, `psql` connect unchanged |
 | Named views | — | YAML views with typed parameters |
 | Row limit | 1,000 per response | 1,000 by default, configurable; page with a cursor or stream past it |
-| Audit log | Local NDJSON | Hash-chained and verifiable, sealed-segment retention, Splunk and S3 export |
+| Audit log | Local NDJSON | Hash-chained and verifiable, changes to API keys recorded too, sealed-segment retention, Splunk and S3 export |
 | Observability | Health check | Prometheus metrics, schema caching |
 
 SAML is built on request.
