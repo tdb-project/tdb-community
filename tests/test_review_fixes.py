@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -11,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tdb.config import get_log_file
+from tdb.connectors.base import QueryMemoryError, QueryTimeoutError, SourceBusyError
 from tdb.connectors.csv import CsvConnector, _inject_limit
 from tdb.main import app
 from tdb.models.source import SourceRegistrationRequest
@@ -155,6 +157,106 @@ def test_rest_and_mcp_audit_an_engine_io_error_alike(source, monkeypatch):
         "source_unavailable",
         "source_unavailable",
     ]
+
+
+@pytest.mark.parametrize(
+    ("sql", "reason", "says"),
+    [
+        (
+            "SELECT repeat('x', 20000000) AS a",
+            "result_too_large",
+            "TDB_MAX_RESPONSE_BYTES",
+        ),
+        (
+            "SELECT length(repeat('x', 900000000)) AS a",
+            "query_out_of_memory",
+            "memory",
+        ),
+    ],
+)
+def test_a_query_past_a_size_limit_is_refused_and_audited(
+    source, monkeypatch, sql, reason, says
+):
+    monkeypatch.setenv("TDB_ENGINE_MEMORY_MB", "300")
+    r = client.post(
+        "/v1/query", headers=HEADERS, json={"source_id": "Review", "sql": sql}
+    )
+    assert r.status_code == 400
+    assert says in r.json()["detail"]
+    answer = _mcp({"sql": sql})["result"]
+    assert answer["isError"] is True
+    assert says in answer["content"][0]["text"]
+    assert [e["reason"] for e in _entries()] == [reason, reason]
+
+
+def test_a_query_past_its_time_limit_is_a_504_and_audited(source, monkeypatch):
+    monkeypatch.setenv("TDB_QUERY_TIMEOUT", "1")
+    sql = (
+        "SELECT count(*) FROM range(100000000) a, range(100000) b "
+        "WHERE a.range + b.range = 7"
+    )
+    r = client.post(
+        "/v1/query", headers=HEADERS, json={"source_id": "Review", "sql": sql}
+    )
+    assert r.status_code == 504
+    assert "time limit" in r.json()["detail"]
+    answer = _mcp({"sql": sql})["result"]
+    assert answer["isError"] is True
+    assert "time limit" in answer["content"][0]["text"]
+    assert [e["reason"] for e in _entries()] == ["query_timeout", "query_timeout"]
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "reason"),
+    [
+        (QueryTimeoutError("too slow"), 504, "query_timeout"),
+        (SourceBusyError("busy"), 503, "source_busy"),
+        (QueryMemoryError(), 503, "query_out_of_memory"),
+    ],
+)
+def test_a_schema_the_engine_could_not_read_is_not_a_500(
+    source, monkeypatch, error, status, reason
+):
+    def fail(self):
+        raise error
+
+    monkeypatch.setattr(CsvConnector, "get_schema", fail)
+    r = client.get("/v1/sources/Review/schema", headers=HEADERS)
+    assert r.status_code == status
+    assert [e["reason"] for e in _entries()] == [reason]
+
+
+def test_a_csv_of_timestamps_with_a_time_zone_can_be_read(source):
+    _, path = source
+    path.write_text("id,seen\n1,2026-01-01T00:00:00Z\n")
+    assert CsvConnector({"file_path": str(path)}).get_schema()["seen"] == (
+        "TIMESTAMP WITH TIME ZONE"
+    )
+    r = client.post(
+        "/v1/query",
+        headers=HEADERS,
+        json={"source_id": "Review", "sql": "SELECT seen FROM data"},
+    )
+    assert r.status_code == 200, r.text
+    seen = datetime.fromisoformat(r.json()["rows"][0]["seen"])
+    assert seen == datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def test_a_full_pool_is_a_503_and_audited(source, monkeypatch):
+    def busy(self, sql, limit=100):
+        raise SourceBusyError("as many file queries as it may")
+
+    monkeypatch.setattr(CsvConnector, "execute", busy)
+    r = client.post(
+        "/v1/query", headers=HEADERS, json={"source_id": "Review", "sql": "SELECT 1"}
+    )
+    assert (r.status_code, r.json()["detail"]) == (
+        503,
+        "as many file queries as it may",
+    )
+    text = _mcp({"sql": "SELECT 1"})["result"]["content"][0]["text"]
+    assert "as many file queries as it may" in text
+    assert [e["reason"] for e in _entries()] == ["source_busy", "source_busy"]
 
 
 # ── The schema endpoint audits what it refuses and does not 500 ─────────────

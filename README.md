@@ -65,8 +65,8 @@ docker run -d --rm --name tdb -p 8000:8000 `
 the later commands refer to it by name.
 
 > **Image tags.** `:latest` always points to the newest **stable release** (not the tip of
-> `main`). For production, pin an immutable release tag like `:0.18.5` (or a `@sha256:` digest);
-> `:0.18` floats to the newest patch within a minor. Want unreleased changes? Pull `:edge`,
+> `main`). For production, pin an immutable release tag like `:0.19.0` (or a `@sha256:` digest);
+> `:0.19` floats to the newest patch within a minor. Want unreleased changes? Pull `:edge`,
 > which tracks the latest `main` build.
 
 Wait for it to come up. The first start takes about five seconds, and a request sent before
@@ -647,6 +647,11 @@ All configuration is via environment variables:
 | `TDB_LOG_FILE` | `tdb_audit.jsonl` | Audit log output path. Default writes to the server's working directory; `.env.example` overrides this to `logs/tdb_audit.jsonl` for Docker. |
 | `TDB_LOG_LEVEL` | `INFO` | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
 | `TDB_MAX_REQUEST_BYTES` | `4194304` | Largest HTTP request body accepted, in bytes (from 0.18.5). A larger one is refused with `413`. |
+| `TDB_QUERY_TIMEOUT` | `30` | Seconds a query may run before it is stopped with `504`. `0` means no limit. |
+| `TDB_MAX_RESPONSE_BYTES` | `16777216` | Largest query result returned, in bytes. A larger one is refused with `400`. |
+| `TDB_ENGINE_MEMORY_MB` | `1024` | Memory all running queries may use together, or 60% of the container's memory if that is less. A query that needs more is refused with `400`. |
+| `TDB_ENGINE_WORKERS` | `8` | Queries that may run at once. More wait up to 30 seconds, then get `503`. |
+| `TDB_ENGINE_SPILL_MB` | `1024` | Temporary disk space one query may use in the system's temporary directory. `0` turns it off. |
 | `TDB_PORT` | `8000` | Server port. Used by both Docker Compose and the local `tdb serve` command. |
 | `TDB_URL` | `http://localhost:8000` | Server URL used by the CLI (`tdb register`, `tdb query`). Set this if the server runs on a non-default port or remote host. |
 | `TDB_DATA_DIR` | `./data` | Docker Compose only. Host directory mounted read-only into the container at `/data`; register CSVs using `file_path: /data/your_file.csv`. |
@@ -687,9 +692,10 @@ When a request fails, the HTTP status (or JSON-RPC error code) tells you what we
 | `403` Forbidden | CSV path outside the allowed directory | `TDB_ALLOWED_DATA_DIR` is set and the `file_path` resolves (symlinks / `..` expanded) outside it. Move the CSV inside that directory, or adjust the variable. In Docker it defaults to `/data`, so register paths as `/data/<file>.csv`. |
 | `404` Not Found | Unknown `source_id` | The id doesn't match a registered source. Re-list with `GET /v1/sources` and copy the current `id` (it changes when you re-register). |
 | `409` Conflict | A source is already registered | Community Edition allows **one source at a time**. `DELETE /v1/sources/{id}` the existing one first, or upgrade to Enterprise for unlimited sources. |
-| `400` Bad Request | Rejected SQL or bad registration | Either the SQL isn't a plain `SELECT` / contains a blocked keyword, or the CSV `file_path` is missing/unreadable at registration time. |
+| `400` Bad Request | Rejected SQL or bad registration | Either the SQL isn't a plain `SELECT` / contains a blocked keyword, or the CSV `file_path` is missing/unreadable at registration time. A query past a size or memory limit is also `400`, and names the setting. |
 | `413` Content Too Large | The request body is over the limit | Send a smaller request, or raise `TDB_MAX_REQUEST_BYTES` (4 MB by default). |
-| `503` Service Unavailable | Source file is gone | The CSV was moved or deleted **after** registration. Restore the file at its registered path, or delete and re-register the source. |
+| `503` Service Unavailable | Source file is gone, or every worker is busy | The CSV was moved or deleted **after** registration: restore the file at its registered path, or delete and re-register the source. If the message names `TDB_ENGINE_WORKERS`, try again shortly. |
+| `504` Gateway Timeout | The query ran past `TDB_QUERY_TIMEOUT` | Narrow the query, or raise the limit (30 seconds by default). |
 
 **MCP-specific gotchas:**
 

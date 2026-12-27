@@ -27,8 +27,6 @@ import csv
 import importlib
 import json
 import logging
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -154,19 +152,16 @@ class TestP5ReadOnly:
 class TestP6QueryTimeout:
     """P6 — a query cannot run forever."""
 
-    @pytest.mark.skip(
-        reason=(
-            "Enterprise only, by design. Every timeout TDB applies is enforced by "
-            "the source engine (statement_timeout, max_execution_time, the ODBC "
-            "query timeout, STATEMENT_TIMEOUT_IN_SECONDS). Community's only source "
-            "type is CSV/DuckDB, which has no server to ask — enforcing it here "
-            "would need a watchdog thread calling interrupt(), i.e. new concurrency "
-            "in the free tier for no current benefit. The ID is kept so this gap is "
-            "visible rather than silent; see tdb-enterprise dev-day-20."
-        )
-    )
-    def test_the_timeout_is_configurable_and_defaults_on(self) -> None:
-        raise AssertionError("unreachable — skipped above")
+    def test_the_timeout_is_configurable_and_defaults_on(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tdb.config import get_query_timeout
+
+        monkeypatch.delenv("TDB_QUERY_TIMEOUT", raising=False)
+        assert get_query_timeout() == 30
+        for value, expected in (("45", 45), ("0", 0), ("-5", 30), ("abc", 30)):
+            monkeypatch.setenv("TDB_QUERY_TIMEOUT", value)
+            assert get_query_timeout() == expected
 
 
 class TestP7TruncatedMeansRowsWereWithheld:
@@ -296,19 +291,23 @@ class TestP9SqlCannotReachFilesBeyondTheSource:
         # Driven at the engine, not the connector: the connector now refuses a
         # second statement before it runs, and the lock has to hold even if
         # something ever reaches the engine past that check.
-        from tdb.connectors.csv import _engine, close_engine
+        from tdb.engine.worker import open_file_engine
 
         ok, _ = self._layout(tmp_path)
-        close_engine()
-        with _engine(str(ok)) as engine:
-            cur = engine.cursor()
-            try:
+        engine = open_file_engine(
+            {"path": str(ok), "memory_mb": 200, "spill_dir": "", "spill_mb": 0}
+        )
+        try:
+            for setting in (
+                "enable_external_access = true",
+                "allowed_paths = ['/']",
+                "memory_limit = '100GB'",
+                "temp_directory = '/tmp'",
+            ):
                 with pytest.raises(Exception, match="(?i)configuration"):
-                    cur.execute("SET enable_external_access = true")
-                with pytest.raises(Exception, match="(?i)configuration"):
-                    cur.execute("SET allowed_paths = ['/']")
-            finally:
-                cur.close()
+                    engine.execute(f"SET {setting}")
+        finally:
+            engine.close()
 
     @pytest.mark.parametrize(
         "sql",
@@ -688,45 +687,19 @@ class TestP17CallerSqlErrorsAre400:
         finally:
             client.delete(f"/v1/sources/{reg.json().get('id', '')}", headers=HEADERS)
 
-    @pytest.mark.parametrize(
-        "fault", ["OutOfMemoryException", "InternalException", "IOException"]
-    )
+    @pytest.mark.parametrize("fault", ["InternalException", "IOException"])
     def test_an_engine_fault_is_not_reported_as_the_callers_mistake(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+        self, fault: str
     ) -> None:
         import duckdb
 
-        csv_mod = importlib.import_module("tdb.connectors.csv")
         base = importlib.import_module("tdb.connectors.base")
-        real_engine = csv_mod._engine
-
-        @contextmanager
-        def faulty_engine(path: str) -> Iterator[FaultyEngine]:
-            with real_engine(path) as engine:
-                yield FaultyEngine(engine)
-
-        class FaultyCursor:
-            def __init__(self, cur: duckdb.DuckDBPyConnection) -> None:
-                self._cur = cur
-
-            def __getattr__(self, name: str) -> object:
-                return getattr(self._cur, name)
-
-            def execute(self, sql: str) -> None:
-                raise getattr(duckdb, fault)("engine fault")
-
-        class FaultyEngine:
-            def __init__(self, engine: duckdb.DuckDBPyConnection) -> None:
-                self._engine = engine
-
-            def cursor(self) -> FaultyCursor:
-                return FaultyCursor(self._engine.cursor())
-
-        monkeypatch.setattr(csv_mod, "_engine", faulty_engine)
-        c = csv_mod.CsvConnector(connection={"file_path": _csv(tmp_path, 1)})
-        with pytest.raises(getattr(duckdb, fault)) as caught:
-            c.execute("SELECT * FROM data", limit=1)
-        assert not isinstance(caught.value, base.QueryError)
+        pool = importlib.import_module("tdb.engine.pool")
+        worker = importlib.import_module("tdb.engine.worker")
+        answer = worker._failure(getattr(duckdb, fault)("engine fault"), False)
+        raised = pool._as_exception(answer)
+        assert type(raised) is getattr(duckdb, fault)
+        assert not isinstance(raised, base.QueryError)
 
     def test_a_server_fault_is_still_a_500(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -23,6 +23,8 @@ dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
     "duckdb>=1.1.0",
+    # DuckDB needs it to return a timestamp with a time zone.
+    "pytz>=2024.1",
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",
     "structlog>=24.4.0",

@@ -61,6 +61,8 @@ python-dotenv==1.2.2
     #   uvicorn
 python-multipart==0.0.32
     # via tdb-community
+pytz==2026.6
+    # via tdb-community
 pyyaml==6.0.3
     # via uvicorn
 rich==15.0.0
