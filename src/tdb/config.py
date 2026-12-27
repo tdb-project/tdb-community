@@ -83,3 +83,14 @@ def get_allowed_data_dir() -> str | None:
     """
     val = os.environ.get("TDB_ALLOWED_DATA_DIR", "").strip()
     return val or None
+
+
+def get_max_request_bytes() -> int:
+    """`TDB_MAX_REQUEST_BYTES`: the largest HTTP request body taken, 4 MiB by default.
+    An invalid value falls back to the default, never to "none"."""
+    default = 4 * 1024 * 1024
+    try:
+        value = int(os.environ.get("TDB_MAX_REQUEST_BYTES", default))
+    except ValueError:
+        return default
+    return value if value >= 1 else default
