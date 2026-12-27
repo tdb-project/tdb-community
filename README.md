@@ -581,6 +581,7 @@ of `SELECT *`).
 | Auto schema detection | Column names and types inferred from CSV |
 | SQL query endpoint | Read-only: `SELECT` and `WITH` only, one statement per query; writes are refused and audited |
 | Row limit | Max 1,000 rows per response, with `truncated` telling you when rows were withheld |
+| Query limits | A result over 16 MB is refused, a query stops after 30 seconds, and all queries share one memory limit; each can be changed |
 | API key auth | `Authorization: Bearer <key>` — single static key |
 | MCP server | One tool, `query_source`, for Claude, Cursor, VS Code and other MCP clients; speaks MCP `2026-07-28` and the earlier handshake revisions |
 | Audit log | Every query, refused attempt and failed query, as NDJSON (`TDB_LOG_FILE`); MCP entries name the AI client; `TDB_AUDIT_SQL=redacted` keeps values out |
