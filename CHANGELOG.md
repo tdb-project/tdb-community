@@ -9,6 +9,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-27
+
+### Security
+
+- **One query can no longer use up the server's memory.** The row limit did not bound how
+  large the rows were, so one short query from anyone with the key could build gigabytes and
+  stop the server for everyone. A result over 16 MB is refused, and queries run in separate processes
+  under one memory limit.
+- **Queries that never end no longer block the server.** There was no time limit, so a few dozen of them
+  took every thread, `/health` included. They stop after 30 seconds.
+
+### Added
+
+- **Query limits:** `TDB_QUERY_TIMEOUT` (30 seconds, `504`), `TDB_MAX_RESPONSE_BYTES` (16 MB, `400`),
+  `TDB_ENGINE_MEMORY_MB`, `TDB_ENGINE_WORKERS` and `TDB_ENGINE_SPILL_MB`. Set
+  `TDB_QUERY_TIMEOUT=0` to let queries run without a time limit, as before.
+
+### Changed
+
+- CSV queries run in worker processes. A query over a limit that worked before is now refused; each message
+  names the setting to raise.
+- The CLI waits up to 75 seconds for an answer (was 30).
+
+### Fixed
+
+- A query that returns a timestamp with a time zone works. `pytz`, which DuckDB needs for it,
+  was not installed.
+
 ## [0.18.5] — 2026-12-27
 
 ### Security

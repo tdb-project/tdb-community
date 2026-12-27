@@ -1,4 +1,5 @@
 import os
+from functools import lru_cache
 
 _VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR"}
 
@@ -94,3 +95,75 @@ def get_max_request_bytes() -> int:
     except ValueError:
         return default
     return value if value >= 1 else default
+
+
+def get_query_timeout() -> int:
+    """
+    `TDB_QUERY_TIMEOUT`: seconds a query may run before TDB stops it, 30 by default.
+
+    `0` disables it. An invalid value falls back to the default, never to "none".
+    """
+    try:
+        value = int(os.environ.get("TDB_QUERY_TIMEOUT", ""))
+    except ValueError:
+        return 30
+    return value if value >= 0 else 30
+
+
+def _limit_env(name: str, default: int, minimum: int = 1) -> int:
+    """An invalid value falls back to the default: a typo never removes a limit."""
+    try:
+        value = int(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
+def get_max_response_bytes() -> int:
+    """`TDB_MAX_RESPONSE_BYTES`: the largest result one query may return, 16 MiB by
+    default. A larger one is refused, never cut."""
+    return _limit_env("TDB_MAX_RESPONSE_BYTES", 16 * 1024 * 1024)
+
+
+@lru_cache(maxsize=1)
+def _machine_memory_mb() -> int | None:
+    """The container's memory limit, or the machine's memory if it has none."""
+    found = []
+    for path in (
+        "/sys/fs/cgroup/memory.max",
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+    ):
+        try:
+            with open(path) as f:
+                found.append(int(f.read()))
+        except (OSError, ValueError):
+            continue
+    try:
+        found.append(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, OSError, ValueError):
+        pass
+    return min(found) // 2**20 if found else None
+
+
+def get_engine_memory_mb() -> int:
+    """
+    `TDB_ENGINE_MEMORY_MB`: what all file queries may use together.
+
+    1024 by default, or 60% of the container's memory if that is less, so that the
+    engine reaches its limit before the container reaches its own. Measured on a 917 MB
+    CSV: at 1024 everything but a sort of the whole file finished.
+    """
+    machine = _machine_memory_mb()
+    default = 1024 if machine is None else max(128, min(1024, machine * 6 // 10))
+    return _limit_env("TDB_ENGINE_MEMORY_MB", default, minimum=128)
+
+
+def get_engine_workers() -> int:
+    """`TDB_ENGINE_WORKERS`: file queries that may run at once; others wait."""
+    return _limit_env("TDB_ENGINE_WORKERS", 8)
+
+
+def get_engine_spill_mb() -> int:
+    """`TDB_ENGINE_SPILL_MB`: temporary files one file query may write when it does
+    not fit in memory. They hold source data and go when it ends. `0`: none."""
+    return _limit_env("TDB_ENGINE_SPILL_MB", 1024, minimum=0)

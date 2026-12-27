@@ -17,7 +17,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from tdb.audit.logger import get_logger, log_denial
 from tdb.auth.apikey import require_api_key
+from tdb.connectors.base import (
+    QueryMemoryError,
+    QueryTimeoutError,
+    SourceBusyError,
+)
 from tdb.connectors.csv import CsvConnector
+from tdb.connectors.failures import failure_reason
 from tdb.models import (
     SchemaColumn,
     SourceRecord,
@@ -240,6 +246,20 @@ def get_source_schema(
                 f"Source '{record.name}' is not accessible — its underlying "
                 "file is missing or unreadable."
             ),
+        ) from exc
+    except (QueryMemoryError, QueryTimeoutError, SourceBusyError) as exc:
+        # The file is there; reading it needed more than is allowed or free now.
+        log_denial(
+            action="schema",
+            reason=failure_reason(exc),
+            source_id=record.id,
+            key_hint=key_hint,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT
+            if isinstance(exc, QueryTimeoutError)
+            else status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
         ) from exc
 
     _log.info(

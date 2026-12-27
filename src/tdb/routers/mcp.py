@@ -42,7 +42,7 @@ from fastapi.responses import JSONResponse, Response
 from tdb import __version__, lean
 from tdb.audit.logger import get_logger, log_denial, log_query, mcp_caller
 from tdb.auth.apikey import bearer_token, is_valid_api_key
-from tdb.connectors.base import QueryError
+from tdb.connectors.base import QueryError, QueryTimeoutError, SourceBusyError
 from tdb.connectors.csv import CsvConnector, SqlFileAccessError, SqlRefusedError
 from tdb.connectors.failures import failure_reason
 from tdb.engine.validator import validate_sql
@@ -362,7 +362,7 @@ def _query_source(request_id: Any, params: dict, api_key: str) -> dict:
             sql=sql,
             key_hint=key_hint,
         )
-        if isinstance(exc, QueryError):
+        if isinstance(exc, QueryError | QueryTimeoutError | SourceBusyError):
             return _tool_error(request_id, f"Query execution error: {exc}")
         if reason == "source_unavailable":
             return _tool_error(

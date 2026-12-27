@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from tdb.audit.logger import get_logger, log_denial, log_query
 from tdb.auth.apikey import require_api_key
-from tdb.connectors.base import QueryError
+from tdb.connectors.base import QueryError, QueryTimeoutError, SourceBusyError
 from tdb.connectors.csv import CsvConnector, SqlFileAccessError, SqlRefusedError
 from tdb.connectors.failures import failure_reason
 from tdb.engine.validator import validate_sql
@@ -200,6 +200,30 @@ def run_query(
                 "file is missing or unreadable."
             ),
         ) from exc
+    except QueryTimeoutError as exc:
+        log_denial(
+            action="query",
+            reason="query_timeout",
+            source_id=source.id,
+            sql=body.sql,
+            key_hint=key_hint,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(exc),
+        ) from exc
+    except SourceBusyError as exc:
+        log_denial(
+            action="query",
+            reason="source_busy",
+            source_id=source.id,
+            sql=body.sql,
+            key_hint=key_hint,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
     except QueryError as exc:
         _log.warning(
             "query_error source_id=%s error=%s",
@@ -208,7 +232,7 @@ def run_query(
         )
         log_denial(
             action="query",
-            reason="query_failed",
+            reason=failure_reason(exc),
             source_id=source.id,
             sql=body.sql,
             key_hint=key_hint,

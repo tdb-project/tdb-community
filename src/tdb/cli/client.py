@@ -28,5 +28,6 @@ def make_client() -> httpx.Client:
     return httpx.Client(
         base_url=get_base_url(),
         headers={"Authorization": f"Bearer {get_api_key()}"},
-        timeout=30.0,
+        # Longer than a query may wait for a worker (30 s) and then run (30 s).
+        timeout=75.0,
     )
