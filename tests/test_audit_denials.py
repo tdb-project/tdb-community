@@ -275,3 +275,45 @@ class TestAuditSourceIdIsTheUuid:
         entry = audit_lines()[-1]
         assert entry["reason"] == "sql_validation_failed"
         assert entry["source_id"] == uuid
+
+
+class TestSourceChangesAreAudited:
+    def _register(self, sample_csv: str):
+        body = {
+            "name": "sales",
+            "source_type": "csv",
+            "connection": {"file_path": sample_csv},
+        }
+        return client.post("/v1/sources", json=body, headers=HEADERS)
+
+    def test_register_and_delete_name_the_source(self, audit_lines, sample_csv) -> None:
+        sid = self._register(sample_csv).json()["id"]
+        assert client.delete("/v1/sources/sales", headers=HEADERS).status_code == 204
+        entries = audit_lines()
+        assert [e["event"] for e in entries] == ["source_registered", "source_deleted"]
+        for entry in entries:
+            assert entry["source_id"] == sid
+            assert (entry["source_name"], entry["source_type"]) == ("sales", "csv")
+            assert entry["key_hint"] == "test-k..."
+        assert "sales.csv" not in json.dumps(entries)
+
+    def test_nothing_changes_when_the_log_cannot_be_written(
+        self, sample_csv, tmp_path, monkeypatch
+    ) -> None:
+        quiet = TestClient(app, raise_server_exceptions=False)
+        self._register(sample_csv)
+        monkeypatch.setenv("TDB_LOG_FILE", str(tmp_path / "missing" / "a.jsonl"))
+        assert quiet.delete("/v1/sources/sales", headers=HEADERS).status_code == 500
+        assert [
+            s["name"] for s in quiet.get("/v1/sources", headers=HEADERS).json()
+        ] == ["sales"]
+        monkeypatch.undo()
+        client.delete("/v1/sources/sales", headers=HEADERS)
+        monkeypatch.setenv("TDB_LOG_FILE", str(tmp_path / "missing" / "a.jsonl"))
+        body = {
+            "name": "sales",
+            "source_type": "csv",
+            "connection": {"file_path": sample_csv},
+        }
+        assert quiet.post("/v1/sources", json=body, headers=HEADERS).status_code == 500
+        assert quiet.get("/v1/sources", headers=HEADERS).json() == []

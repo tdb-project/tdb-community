@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 import duckdb
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from tdb.audit.logger import get_logger, log_denial
+from tdb.audit.logger import get_logger, log_denial, log_event
 from tdb.auth.apikey import require_api_key
 from tdb.connectors.base import (
     QueryMemoryError,
@@ -36,6 +36,20 @@ from tdb.registry.store import get_source_by_ref
 
 router = APIRouter(prefix="/sources", tags=["Source Registry"])
 _log = get_logger(__name__)
+
+
+def _audit_source(event: str, record: SourceRecord, key_hint: str) -> None:
+    # The name, because every other entry has only the ID, which means nothing once the
+    # source is gone. Never the connection.
+    log_event(
+        event,
+        {
+            "source_id": record.id,
+            "source_name": record.name,
+            "source_type": str(record.source_type),
+        },
+        key_hint=key_hint,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +107,11 @@ def register_source(
         )
 
     try:
-        record = store.register_source(body, registered_by=key_hint)
+        record = store.register_source(
+            body,
+            registered_by=key_hint,
+            audit=lambda r: _audit_source("source_registered", r, key_hint),
+        )
     except ValueError as exc:
         log_denial(action="register", reason="registry_conflict", key_hint=key_hint)
         raise HTTPException(
@@ -172,7 +190,7 @@ def get_source(
 )
 def delete_source(
     source_id: str,
-    _api_key: str = Depends(require_api_key),
+    api_key: str = Depends(require_api_key),
 ) -> None:
     record = get_source_by_ref(source_id)
     if record is None:
@@ -180,7 +198,10 @@ def delete_source(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Source '{source_id}' not found.",
         )
-    store.remove_source(record.id)
+    hint = api_key[:6] + "..."
+    store.remove_source(
+        record.id, audit=lambda: _audit_source("source_deleted", record, hint)
+    )
     _log.info("source_deleted source_id=%s", record.id)
 
 
