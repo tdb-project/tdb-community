@@ -9,6 +9,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-27
+
 ### Security
 
 - **Registering and deleting a source are in the audit log** (`source_registered`, `source_deleted`), with the
