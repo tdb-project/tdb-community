@@ -9,6 +9,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.18.5] — 2026-12-27
+
+### Security
+
+- **A request body over 4 MB is refused with 413** (`TDB_MAX_REQUEST_BYTES`), on every
+  route, before it is read into memory. There was no limit, and the body was read before
+  the key was checked. An invalid value falls back to the default.
+
 ## [0.18.4] — 2026-11-18
 
 ### Security

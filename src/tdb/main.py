@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 
 from tdb import __version__
 from tdb.audit.logger import get_logger
+from tdb.bodylimit import BodyLimitMiddleware
 from tdb.config import (
     InsecureApiKeyError,
     check_api_keys,
@@ -86,6 +87,7 @@ app = FastAPI(
     openapi_url="/openapi.json",
     lifespan=lifespan,
 )
+app.add_middleware(BodyLimitMiddleware)
 
 # ---------------------------------------------------------------------------
 # Routers
