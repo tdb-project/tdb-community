@@ -9,6 +9,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.20.1] — 2026-12-28
+
 ### Security
 
 - **Terminal escapes and other control characters are escaped in the application log.** Line breaks already were, so a log line
