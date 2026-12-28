@@ -630,6 +630,37 @@ class TestP16LogLinesCannotBeForged:
             "reason=a\\r\\nb"
         )
 
+    @pytest.mark.parametrize(
+        ("char", "shown"),
+        [
+            ("\x1b", "\\x1b"),  # starts a terminal escape: colour, move, erase
+            ("\x9b", "\\x9b"),  # the same in one character
+            ("\x00", "\\x00"),
+            ("\x08", "\\x08"),
+            ("\x0b", "\\x0b"),
+            ("\x7f", "\\x7f"),
+            ("\x85", "\\x85"),
+            ("\u200e", "\\u200e"),
+            ("\u200f", "\\u200f"),
+            ("\u2028", "\\u2028"),
+            ("\u202e", "\\u202e"),
+            ("\u2066", "\\u2066"),
+            ("\u2069", "\\u2069"),
+        ],
+    )
+    def test_control_characters_are_escaped(
+        self, caplog: pytest.LogCaptureFixture, char: str, shown: str
+    ) -> None:
+        msg = self._message(caplog, "tdb.routers.query", f"a{char}b", ValueError(char))
+        assert msg == f"query_rejected source_id=a{shown}b reason={shown}"
+
+    def test_ordinary_text_is_not_changed(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        text = "é漢😀\tC:\\data 'x' \u200d\xa0"
+        msg = self._message(caplog, "tdb.routers.query", text, "r")
+        assert msg == f"query_rejected source_id={text} reason=r"
+
     def test_reloading_the_module_does_not_wrap_the_factory_again(self) -> None:
 
         logger = importlib.import_module("tdb.audit.logger")

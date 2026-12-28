@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
@@ -16,17 +17,25 @@ mcp_caller: ContextVar[dict | None] = ContextVar("mcp_caller", default=None)
 
 # TDB's own log lines carry caller-supplied text (source names, SQL fragments,
 # driver errors). The handlers are plain text and not ours to choose, so a value
-# with a line break could forge a log line. Escaping at record creation covers
+# with a line break could forge a log line, and one with a terminal escape could
+# recolour or erase lines for whoever reads the log. Escaping at record creation covers
 # every logger, handler and call site; tracebacks (exc_info) are left as they are.
-def _escape_line_breaks(value: str) -> str:
-    return value.replace("\r", "\\r").replace("\n", "\\n")
+# Control characters except tab, the Unicode line separators, and the marks that
+# reverse the direction of text.
+_UNSAFE = re.compile(
+    "[\x00-\x08\x0a-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]"
+)
+
+
+def _escape_unsafe(value: str) -> str:
+    return _UNSAFE.sub(lambda m: ascii(m.group())[1:-1], value)
 
 
 def _escaped(value: object) -> object:
     if isinstance(value, str):
-        return _escape_line_breaks(value)
+        return _escape_unsafe(value)
     if isinstance(value, BaseException):
-        return _escape_line_breaks(str(value))
+        return _escape_unsafe(str(value))
     return value
 
 
